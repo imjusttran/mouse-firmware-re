@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  PixArt PAW3950 ultra-low-latency optical mouse sensor (4-wire SPI Mode 3).
+  NDA-gated init/perf tables and Product ID check are supplied by board hooks in
+  paw3950_driver.c. Omit sense-edge-mask on the MOTION GPIO port to allocate a
+  dedicated GPIOTE IN channel. Default target is 4 kHz (250 us) with Motion Sync OFF.
+
+compatible: "pixart,paw3950"
+
+include: spi-device.yaml
+
+properties:
+  irq-gpios:
+    type: phandle-array
+    required: true
+    description: Active-low MOTION interrupt pin.
+
+  t-srad-us:
+    type: int
+    default: 5
+    description: SPI read address-to-data turnaround delay (verify against NDA datasheet).
+
+  t-srad-motbr-us:
+    type: int
+    default: 5
+    description: SPI Motion_Burst (0x16) address-to-data delay (verify against NDA datasheet).
+
+  t-sww-us:
+    type: int
+    default: 5
+    description: Delay after SPI write transaction (verify against NDA datasheet).
+
+  t-srw-us:
+    type: int
+    default: 5
+    description: Delay after SPI read transaction (verify against NDA datasheet).
+
+  t-bexit-us:
+    type: int
+    default: 5
+    description: Delay after deasserting CS at end of Motion_Burst (verify against NDA datasheet).
+
+  slot-period-us:
+    type: int
+    default: 250
+    description: Polling/radio slot period in microseconds (500 = 2 kHz, 250 = 4 kHz, 125 = 8 kHz).
+
+  spi-margin-us:
+    type: int
+    default: 30
+    description: Lead time before TX deadline to launch Motion_Burst (30-35 us @ 4 MHz, 20-25 us @ 8 MHz).
+
+  motion-sync:
+    type: boolean
+    description: Enable sensor-to-slot alignment (default OFF; ON adds ~slot_period_us / 2 latency).
+
+  swap-xy:
+    type: boolean
+
+  invert-x:
+    type: boolean
+
+  invert-y:
+    type: boolean

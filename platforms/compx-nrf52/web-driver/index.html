@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Series One Pro — Web Driver</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="Điều hướng và kết nối">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="3" width="12" height="18" rx="6"></rect>
+            <line x1="12" y1="7" x2="12" y2="10.5"></line>
+          </svg>
+        </span>
+        <div class="brand-copy">
+          <strong class="brand-title">Series One Pro</strong>
+          <span class="brand-sub mono">COMPX 258A · WEBHID</span>
+        </div>
+        <button id="btn-theme" class="btn btn-icon theme-btn" type="button" title="Đổi giao diện sáng/tối" aria-label="Đổi giao diện sáng/tối">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="nav" role="tablist" aria-label="Các mục chính">
+        <button id="tab-overview" class="tab active" role="tab" type="button" aria-selected="true" aria-controls="panel-overview" tabindex="0">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+            <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+            <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+          </svg>
+          <span>Tổng quan</span>
+        </button>
+        <button id="tab-buttons" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-buttons" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="6" y="3" width="12" height="18" rx="6"></rect>
+            <line x1="12" y1="3" x2="12" y2="11"></line>
+            <line x1="6" y1="11" x2="18" y2="11"></line>
+          </svg>
+          <span>Nút bấm &amp; Profile</span>
+        </button>
+        <button id="tab-firmware" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-firmware" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="5" width="14" height="14" rx="2"></rect>
+            <rect x="9" y="9" width="6" height="6"></rect>
+            <path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"></path>
+          </svg>
+          <span>Firmware</span>
+        </button>
+        <button id="tab-log" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-log" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 17 10 11 4 5"></polyline>
+            <line x1="12" y1="19" x2="20" y2="19"></line>
+          </svg>
+          <span>Nhật ký</span>
+        </button>
+      </nav>
+
+      <div class="conn-dock" role="region" aria-label="Điều khiển kết nối">
+        <div id="status-pill" class="status-pill status-idle" aria-live="polite">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="status-text">Chưa kết nối</span>
+          <span id="status-rtt" class="mono rtt-inline" hidden>—</span>
+        </div>
+
+        <button id="btn-connect" class="btn btn-primary btn-block" type="button">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2v10"></path>
+            <path d="m16 6-4-4-4 4"></path>
+            <rect x="6" y="12" width="12" height="9" rx="2"></rect>
+          </svg>
+          Kết nối USB
+        </button>
+
+        <div class="dock-row">
+          <label for="demo-mode-select" class="sr-only">Chọn thiết bị Demo</label>
+          <select id="demo-mode-select" class="select select-compact" aria-label="Chế độ Demo">
+            <option value="">Thử Demo…</option>
+            <option value="mouse">Chuột 258a:2018</option>
+            <option value="receiver">Receiver 258a:2031</option>
+            <option value="bootloader">Bootloader 258a:2103</option>
+          </select>
+          <button id="btn-disconnect" class="btn btn-secondary btn-compact" type="button" disabled title="Ngắt kết nối">Ngắt</button>
+        </div>
+
+        <p class="dock-note">100% cục bộ · Không telemetry</p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="browser-banner" class="banner banner-warn" role="alert" hidden>
+        <div class="banner-body">
+          <strong>Trình duyệt không hỗ trợ WebHID.</strong>
+          <span>Dùng Chrome hoặc Edge trên desktop để kết nối USB. Bạn vẫn dùng được Chế độ Demo và trình kiểm tra <code>.hex</code>.</span>
+        </div>
+        <button id="btn-banner-demo" class="btn btn-secondary btn-sm" type="button">Bật Demo</button>
+      </div>
+
+      <div id="toast-bar" class="toast-bar" role="status" aria-live="polite" hidden></div>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section id="panel-overview" class="panel active" role="tabpanel" aria-labelledby="tab-overview">
+        <header class="view-head">
+          <div>
+            <h1>Tổng quan thiết bị</h1>
+            <p class="view-sub">Trạng thái trực tiếp qua giao thức Compx HID Feature Report 64-byte.</p>
+          </div>
+          <button id="btn-refresh-overview" class="btn btn-secondary btn-sm" type="button" disabled>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+              <polyline points="21 3 21 9 15 9"></polyline>
+            </svg>
+            Làm mới
+          </button>
+        </header>
+
+        <div class="hero-stage">
+          <div class="mouse-stage" aria-hidden="true">
+            <svg id="hero-mouse-svg" class="mouse-svg" viewBox="0 0 180 270" width="160" height="240">
+              <defs>
+                <linearGradient id="shellGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" class="mg-stop-1"></stop>
+                  <stop offset="100%" class="mg-stop-2"></stop>
+                </linearGradient>
+              </defs>
+              <!-- Soft shadow -->
+              <ellipse cx="90" cy="248" rx="54" ry="10" class="mouse-shadow"></ellipse>
+              <!-- Side buttons -->
+              <rect x="27" y="96" width="8" height="28" rx="3" class="mouse-side"></rect>
+              <rect x="27" y="130" width="8" height="26" rx="3" class="mouse-side"></rect>
+              <!-- Body -->
+              <path d="M90 18 C52 18 33 48 33 98 L33 176 C33 220 56 244 90 244 C124 244 147 220 147 176 L147 98 C147 48 128 18 90 18 Z" fill="url(#shellGrad)" class="mouse-body"></path>
+              <!-- Split button seams -->
+              <line x1="90" y1="18" x2="90" y2="108" class="mouse-seam"></line>
+              <path d="M34 108 Q90 116 146 108" class="mouse-seam"></path>
+              <!-- Wheel housing -->
+              <rect x="81" y="42" width="18" height="44" rx="9" class="mouse-wheel"></rect>
+              <line x1="90" y1="50" x2="90" y2="78" class="mouse-wheel-groove"></line>
+              <!-- DPI button -->
+              <rect x="84" y="94" width="12" height="14" rx="4" class="mouse-dpi"></rect>
+              <!-- Palm contour -->
+              <path d="M58 186 Q90 202 122 186" class="mouse-contour"></path>
+              <!-- Status LED -->
+              <circle id="hero-mouse-led" cx="90" cy="128" r="3.5" class="mouse-led"></circle>
+            </svg>
+            <div class="stage-caption mono">CM2852 · PAW3370</div>
+          </div>
+
+          <div class="hero-metrics">
+            <div class="hero-row">
+              <div class="stat-block stat-battery">
+                <span class="stat-label">Pin &amp; sạc</span>
+                <div class="stat-primary-line">
+                  <strong id="m-battery" class="stat-xl mono">—</strong>
+                  <span id="m-battery-sub" class="stat-hint">—</span>
+                </div>
+                <div class="meter" aria-hidden="true"><div id="m-battery-bar" class="meter-fill" style="width: 0%"></div></div>
+              </div>
+            </div>
+
+            <div class="spec-grid">
+              <div class="spec-item">
+                <span class="stat-label">Chế độ kết nối</span>
+                <strong id="m-mode" class="spec-val">—</strong>
+                <span id="m-mode-sub" class="stat-hint">Chọn USB hoặc Demo</span>
+              </div>
+
+              <div class="spec-item">
+                <span class="stat-label">Firmware</span>
+                <strong id="m-fw" class="spec-val mono">—</strong>
+                <span id="m-fw-sub" class="stat-hint mono">PID: —</span>
+              </div>
+
+              <div class="spec-item">
+                <span class="stat-label">Link 2.4 GHz <span class="mono">(0x89)</span></span>
+                <div id="m-link" class="spec-val spec-val-inline">
+                  <span id="m-link-dot" class="dot dot-muted" aria-hidden="true"></span>
+                  <span id="m-link-text">—</span>
+                </div>
+                <span id="m-link-sub" class="stat-hint">Chỉ Receiver 258a:2031</span>
+                <button id="btn-demo-toggle-link" class="btn btn-secondary btn-xs mt-xs" type="button" hidden>Giả lập mất link</button>
+              </div>
+
+              <div class="spec-item">
+                <span class="stat-label">Profile đang dùng</span>
+                <div class="metric-inline">
+                  <select id="overview-profile-select" class="select select-compact mono" aria-label="Profile đang dùng" disabled>
+                    <option value="1">Profile 1</option>
+                  </select>
+                  <button id="btn-apply-profile" class="btn btn-secondary btn-xs" type="button" disabled>Áp dụng</button>
+                </div>
+                <span id="m-profile-sub" class="stat-hint">Giới hạn: 1..N</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="split-2">
+          <article class="panel-card">
+            <div class="card-head">
+              <div>
+                <h3>Theo dõi Link 2.4 GHz <span class="mono muted-tag">0x89</span></h3>
+                <p class="card-desc">Đo RTT mỗi 250 ms; tự tạm dừng khi ẩn tab.</p>
+              </div>
+              <button id="btn-watch-toggle" class="btn btn-secondary btn-sm" type="button" disabled>Bắt đầu</button>
+            </div>
+            <div class="sparkline-wrap">
+              <svg id="link-sparkline" class="sparkline" viewBox="0 0 420 96" role="img" aria-label="Biểu đồ RTT và trạng thái link 2.4 GHz">
+                <line x1="0" y1="24" x2="420" y2="24" class="spark-grid"></line>
+                <line x1="0" y1="48" x2="420" y2="48" class="spark-grid"></line>
+                <line x1="0" y1="72" x2="420" y2="72" class="spark-grid"></line>
+                <path id="spark-path" d="" class="spark-line"></path>
+                <g id="spark-drops"></g>
+              </svg>
+              <div id="spark-empty" class="spark-empty">Bấm Bắt đầu để đo RTT receiver.</div>
+            </div>
+            <div class="stats-row mono">
+              <span>Mẫu <strong id="watch-samples">0</strong></span>
+              <span>Rớt <strong id="watch-drops">0</strong></span>
+              <span>Gần nhất <strong id="watch-last">—</strong></span>
+              <span>TB <strong id="watch-avg">—</strong></span>
+            </div>
+          </article>
+
+          <div class="stack">
+            <article class="panel-card">
+              <div class="card-head">
+                <div>
+                  <h3>Mã ghép nối RF ID <span class="mono muted-tag">0x8A</span></h3>
+                  <p class="card-desc">Che mặc định để an toàn khi chụp màn hình.</p>
+                </div>
+                <button id="btn-rfid-toggle" class="btn btn-secondary btn-sm" type="button" disabled>Hiện</button>
+              </div>
+              <div id="rfid-value" class="code-box">••••••••••••</div>
+            </article>
+
+            <article id="card-enter-bl" class="panel-card card-caution" hidden>
+              <div class="card-head">
+                <div>
+                  <h3>Vào Bootloader</h3>
+                  <p class="card-desc">Chỉ dành cho chuột cắm dây (<span class="mono">258a:2018</span>). Bị khóa trên receiver (<span class="mono">258a:2031</span>).</p>
+                </div>
+              </div>
+              <button id="btn-enter-bl" class="btn btn-danger-outline btn-sm" type="button">Vào Bootloader (258a:2018)</button>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: BUTTONS & PROFILES -->
+      <section id="panel-buttons" class="panel" role="tabpanel" aria-labelledby="tab-buttons" hidden>
+        <header class="view-head">
+          <div>
+            <h1>Nút bấm &amp; Profile</h1>
+            <p class="view-sub">Bấm trực tiếp lên chuột hoặc chọn hàng bên phải. Mỗi lần lưu đều đọc lại (<span class="mono">read-back</span>) để xác minh 7 byte.</p>
+          </div>
+          <button id="btn-read-buttons" class="btn btn-secondary btn-sm" type="button" disabled>Đọc lại tất cả</button>
+        </header>
+
+        <div class="mapper-layout">
+          <aside class="mapper-stage">
+            <div class="mapper-hint">Bấm nút trên sơ đồ để sửa</div>
+            <svg id="mapper-mouse-svg" class="mouse-svg mouse-interactive" viewBox="0 0 210 300" width="200" height="286" role="img" aria-label="Sơ đồ nút bấm chuột Series One Pro">
+              <defs>
+                <linearGradient id="shellGrad2" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" class="mg-stop-1"></stop>
+                  <stop offset="100%" class="mg-stop-2"></stop>
+                </linearGradient>
+              </defs>
+              <!-- Base shell -->
+              <path d="M105 22 C60 22 40 56 40 112 L40 198 C40 248 68 274 105 274 C142 274 170 248 170 198 L170 112 C170 56 150 22 105 22 Z" fill="url(#shellGrad2)" class="mouse-body"></path>
+              <!-- Left button (0x01) -->
+              <path class="ms-zone" data-slot="1" tabindex="0" role="button" aria-label="Chỉnh nút Left 0x01"
+                d="M104 24 C63 24 42 56 42 112 L42 122 Q74 128 104 125 Z"></path>
+              <!-- Right button (0x02) -->
+              <path class="ms-zone" data-slot="2" tabindex="0" role="button" aria-label="Chỉnh nút Right 0x02"
+                d="M106 24 C147 24 168 56 168 112 L168 122 Q136 128 106 125 Z"></path>
+              <!-- Back (0x04) & Forward (0x05) -->
+              <rect class="ms-zone ms-side" data-slot="5" x="28" y="108" width="14" height="32" rx="4" tabindex="0" role="button" aria-label="Chỉnh nút Forward 0x05"></rect>
+              <rect class="ms-zone ms-side" data-slot="4" x="28" y="146" width="14" height="32" rx="4" tabindex="0" role="button" aria-label="Chỉnh nút Back 0x04"></rect>
+              <!-- Wheel housing -->
+              <rect x="93" y="46" width="24" height="52" rx="12" class="mouse-wheel"></rect>
+              <!-- Wheel Up (0x10) -->
+              <rect class="ms-zone ms-wheel-part" data-slot="16" x="95" y="48" width="20" height="16" rx="8" tabindex="0" role="button" aria-label="Chỉnh Wheel Up 0x10"></rect>
+              <!-- Middle Click (0x03) -->
+              <rect class="ms-zone ms-wheel-part" data-slot="3" x="95" y="65" width="20" height="14" rx="3" tabindex="0" role="button" aria-label="Chỉnh nút Middle 0x03"></rect>
+              <!-- Wheel Down (0x11) -->
+              <rect class="ms-zone ms-wheel-part" data-slot="17" x="95" y="80" width="20" height="16" rx="8" tabindex="0" role="button" aria-label="Chỉnh Wheel Down 0x11"></rect>
+              <!-- DPI (0x14) -->
+              <rect class="ms-zone ms-dpi" data-slot="20" x="96" y="108" width="18" height="18" rx="5" tabindex="0" role="button" aria-label="Chỉnh nút DPI 0x14"></rect>
+              <!-- Subtle palm line -->
+              <path d="M68 214 Q105 232 142 214" class="mouse-contour"></path>
+              <!-- Callout labels -->
+              <text x="72" y="76" class="ms-label">L</text>
+              <text x="138" y="76" class="ms-label">R</text>
+              <text x="105" y="121" class="ms-label-sm">DPI</text>
+              <text x="14" y="129" class="ms-label-side">F</text>
+              <text x="14" y="167" class="ms-label-side">B</text>
+            </svg>
+            <div class="mapper-legend mono">
+              <span>W↑ 0x10 · M 0x03 · W↓ 0x11</span>
+            </div>
+          </aside>
+
+          <div class="panel-card panel-card-flush">
+            <div class="toolbar">
+              <div class="toolbar-group">
+                <label for="btn-profile-select" class="field-label">Profile</label>
+                <select id="btn-profile-select" class="select select-compact mono" disabled>
+                  <option value="1">1</option>
+                </select>
+
+                <label for="btn-layer-select" class="field-label">Layer</label>
+                <select id="btn-layer-select" class="select select-compact" disabled>
+                  <option value="0">Layer 0 (Mặc định)</option>
+                  <option value="1">Layer 1 (Phụ)</option>
+                </select>
+              </div>
+              <span id="buttons-progress-text" class="mono muted-sm" hidden>0/8</span>
+            </div>
+
+            <div id="buttons-progress-track" class="progress-track" hidden>
+              <div id="buttons-progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nút (Code)</th>
+                    <th>Chức năng</th>
+                    <th>Raw 7 byte</th>
+                    <th>Trạng thái</th>
+                    <th class="col-actions"></th>
+                  </tr>
+                </thead>
+                <tbody id="buttons-tbody">
+                  <tr>
+                    <td colspan="5" class="empty-cell">Kết nối thiết bị hoặc bật Chế độ Demo để đọc cấu hình nút.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: FIRMWARE (.HEX) -->
+      <section id="panel-firmware" class="panel" role="tabpanel" aria-labelledby="tab-firmware" hidden>
+        <header class="view-head">
+          <div>
+            <h1>Firmware (.hex)</h1>
+            <p class="view-sub">Kiểm tra chữ ký an toàn cục bộ trên trình duyệt — không có tệp nào được tải lên.</p>
+          </div>
+          <div class="segmented" role="group" aria-label="Đích kiểm tra firmware">
+            <button id="target-mouse" class="seg-btn active" type="button" data-target="mouse">Chuột <span class="mono">0x6000</span></button>
+            <button id="target-receiver" class="seg-btn" type="button" data-target="receiver">Receiver <span class="mono">0x7000</span></button>
+          </div>
+        </header>
+
+        <div class="panel-card">
+          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Chọn hoặc kéo thả file .hex">
+            <input id="hex-file-input" type="file" accept=".hex,.ihex,.txt" hidden>
+            <span class="dropzone-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+            </span>
+            <div class="dropzone-title">Kéo thả file <span class="mono">.hex</span> vào đây hoặc bấm để chọn</div>
+            <span class="muted-sm">Hỗ trợ Intel HEX (records 00 / 01 / 02 / 03 / 04 / 05)</span>
+          </div>
+
+          <div id="demo-hex-bar" class="demo-hex-bar" hidden>
+            <span class="muted-sm">Tạo mẫu thử nhanh:</span>
+            <button id="btn-demo-hex-safe" class="btn btn-secondary btn-xs" type="button">Tạo file .hex mẫu an toàn</button>
+            <button id="btn-demo-hex-overflow" class="btn btn-danger-outline btn-xs" type="button">Tạo file .hex vượt biên (&gt;0x36800)</button>
+          </div>
+        </div>
+
+        <article id="audit-card" class="panel-card mt-md" hidden>
+          <div class="card-head">
+            <div class="audit-title-row">
+              <span id="audit-badge" class="badge">PASS</span>
+              <h3 id="audit-filename" class="mono">firmware.hex</h3>
+            </div>
+            <button id="btn-copy-sha" class="btn btn-secondary btn-xs" type="button">Sao chép SHA-256</button>
+          </div>
+
+          <dl class="kv-grid">
+            <div><dt>SHA-256</dt><dd id="audit-sha" class="mono wrap-anywhere">—</dd></div>
+            <div><dt>Dung lượng</dt><dd id="audit-size" class="mono">—</dd></div>
+            <div><dt>Dải địa chỉ</dt><dd id="audit-range" class="mono">—</dd></div>
+            <div><dt>SP / Reset_Handler</dt><dd id="audit-vectors" class="mono">—</dd></div>
+          </dl>
+
+          <div class="flash-map-section">
+            <div class="flash-map-title">
+              <span>Bản đồ Flash (<span class="mono">0x00000 – 0x94FFF</span>)</span>
+              <span id="flash-map-legend-img" class="mono muted-sm"></span>
+            </div>
+            <div id="flash-map-bar" class="flash-map-bar" role="img" aria-label="Bản đồ vùng nhớ Flash">
+              <div class="fm-seg fm-bl" title="0x00000–0x05FFF: Bootloader (24 KB, bảo vệ)"></div>
+              <div class="fm-seg fm-safe" title="0x06000–0x367FF: Safe App Window (194 KB)"></div>
+              <div class="fm-seg fm-overlap" title="0x36800–0x4D7FF: Overlap Zone (ghi đè mirror 0x7E000–0x94FFF)"></div>
+              <div class="fm-seg fm-mirror" title="0x4D800–0x94FFF: Second Copy Bank & Settings"></div>
+              <div id="fm-image-marker" class="fm-marker" hidden></div>
+            </div>
+            <div class="fm-legend">
+              <span><i class="swatch sw-bl"></i><span class="mono">0x00000–0x05FFF</span> Bootloader</span>
+              <span><i class="swatch sw-safe"></i><span class="mono">0x06000–0x367FF</span> Safe App</span>
+              <span><i class="swatch sw-overlap"></i><span class="mono">0x36800–0x4D7FF</span> Overlap</span>
+              <span><i class="swatch sw-mirror"></i><span class="mono">0x4D800+</span> Mirror</span>
+            </div>
+          </div>
+
+          <div id="audit-errors-wrap" class="msg-list msg-err" hidden>
+            <strong>Lỗi an toàn:</strong>
+            <ul id="audit-errors"></ul>
+          </div>
+          <div id="audit-warnings-wrap" class="msg-list msg-warn" hidden>
+            <strong>Cảnh báo:</strong>
+            <ul id="audit-warnings"></ul>
+          </div>
+        </article>
+
+        <article class="panel-card mt-md">
+          <div class="card-head">
+            <div>
+              <h3>Bootloader <span class="mono muted-tag">258a:2103</span></h3>
+              <p class="card-desc">Flash Receiver (<span class="mono">258a:2113</span>) bị khóa cứng do chưa được đặc tả đầy đủ.</p>
+            </div>
+            <span id="bl-ver-badge" class="badge badge-neutral mono">GetBLFW: chưa kiểm tra</span>
+          </div>
+
+          <div class="bl-actions">
+            <button id="btn-bl-check" class="btn btn-secondary btn-sm" type="button" disabled>Kiểm tra GetBLFW</button>
+            <button id="btn-bl-dump" class="btn btn-secondary btn-sm" type="button" disabled>Sao lưu (Dump .hex)</button>
+            <button id="btn-bl-verify" class="btn btn-secondary btn-sm" type="button" disabled>Verify hình ảnh</button>
+            <button id="btn-bl-dryrun" class="btn btn-secondary btn-sm" type="button" disabled>Dry-run Flash</button>
+            <button id="btn-bl-abort" class="btn btn-danger-outline btn-sm" type="button" hidden>Hủy tác vụ</button>
+          </div>
+
+          <div id="bl-progress-wrap" class="bl-progress" hidden>
+            <div class="bl-progress-meta">
+              <span id="bl-progress-label">Đang thực hiện…</span>
+              <span id="bl-progress-pct" class="mono">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="bl-progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="flash-confirm-row">
+            <label class="checkbox-label">
+              <input id="chk-flash-confirm" type="checkbox">
+              <span>Tôi đã sao lưu firmware gốc và xác nhận ghi đè vùng nhớ chuột (<span class="mono">0x06000..0x367FF</span>).</span>
+            </label>
+            <button id="btn-bl-flash" class="btn btn-danger btn-sm" type="button" disabled>Flash Firmware</button>
+          </div>
+          <p id="bl-lock-reason" class="muted-sm mt-xs">Kết nối Bootloader 258a:2103 (hoặc Demo Bootloader) để mở khóa thao tác.</p>
+        </article>
+      </section>
+
+      <!-- TAB 4: LOG -->
+      <section id="panel-log" class="panel" role="tabpanel" aria-labelledby="tab-log" hidden>
+        <header class="view-head">
+          <div>
+            <h1>Nhật ký giao thức</h1>
+            <p class="view-sub">Bộ đệm vòng tối đa 300 dòng lệnh HID gần nhất.</p>
+          </div>
+          <div class="btn-row">
+            <div class="segmented" role="group" aria-label="Lọc nhật ký">
+              <button class="seg-btn active" type="button" data-log-filter="all">Tất cả</button>
+              <button class="seg-btn" type="button" data-log-filter="error">Lỗi</button>
+              <button class="seg-btn" type="button" data-log-filter="txrx">TX/RX</button>
+            </div>
+            <button id="btn-log-copy" class="btn btn-secondary btn-sm" type="button">Sao chép JSON</button>
+            <button id="btn-log-clear" class="btn btn-secondary btn-sm" type="button">Xóa</button>
+          </div>
+        </header>
+
+        <div class="panel-card panel-card-flush">
+          <div class="table-wrap table-scroll">
+            <table class="data-table log-table mono">
+              <thead>
+                <tr>
+                  <th>Thời gian</th>
+                  <th>Hướng</th>
+                  <th>Lệnh</th>
+                  <th>Trạng thái</th>
+                  <th>RTT</th>
+                  <th>Hex / Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="log-tbody">
+                <tr>
+                  <td colspan="6" class="empty-cell">Chưa có bản ghi giao thức nào.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: Button Action Editor -->
+  <dialog id="dialog-button" class="dialog">
+    <form id="form-button" method="dialog">
+      <div class="dialog-head">
+        <h3 id="dlg-btn-title">Chỉnh sửa nút</h3>
+        <button id="dlg-btn-close" class="btn btn-icon btn-sm" type="button" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <div class="form-field">
+          <label for="edit-kind" class="field-label">Loại hành động</label>
+          <select id="edit-kind" class="select">
+            <option value="mouse">Chuột mặc định (1..5 / Wheel)</option>
+            <option value="dpi_cycle">Đổi DPI theo nấc (DPI Cycle)</option>
+            <option value="dpi_shift">DPI Shift / Sniper (X/Y DPI)</option>
+            <option value="profile_switch">Đổi Profile</option>
+            <option value="raw">Raw 7-byte Hex (Nâng cao)</option>
+          </select>
+        </div>
+
+        <div id="group-mouse" class="form-field">
+          <label for="edit-mouse-btn" class="field-label">Nút chuột</label>
+          <select id="edit-mouse-btn" class="select">
+            <option value="1">1 — Chuột trái (Left)</option>
+            <option value="2">2 — Chuột phải (Right)</option>
+            <option value="3">3 — Chuột giữa (Middle)</option>
+            <option value="4">4 — Back</option>
+            <option value="5">5 — Forward</option>
+            <option value="16">0x10 — Cuộn lên (Wheel Up)</option>
+            <option value="17">0x11 — Cuộn xuống (Wheel Down)</option>
+          </select>
+        </div>
+
+        <div id="group-dpi-shift" class="form-row-2" hidden>
+          <div class="form-field">
+            <label for="edit-dpi-x" class="field-label">DPI X (100–19000)</label>
+            <input id="edit-dpi-x" class="input mono" type="number" min="100" max="19000" step="50" value="400">
+          </div>
+          <div class="form-field">
+            <label for="edit-dpi-y" class="field-label">DPI Y (100–19000)</label>
+            <input id="edit-dpi-y" class="input mono" type="number" min="100" max="19000" step="50" value="400">
+          </div>
+        </div>
+
+        <div id="group-profile-switch" class="form-field" hidden>
+          <label for="edit-profile-sub" class="field-label">Chế độ chuyển Profile</label>
+          <select id="edit-profile-sub" class="select">
+            <option value="1">1 — Profile kế tiếp (dừng ở cuối)</option>
+            <option value="2">2 — Profile trước đó (dừng ở đầu)</option>
+            <option value="3">3 — Profile kế tiếp (xoay vòng)</option>
+            <option value="4">4 — Profile trước đó (xoay vòng)</option>
+          </select>
+        </div>
+
+        <div id="group-raw" class="form-field" hidden>
+          <label for="edit-raw-hex" class="field-label">Raw 7 byte (cách nhau bởi dấu cách)</label>
+          <input id="edit-raw-hex" class="input mono" type="text" placeholder="01 00 00 00 00 00 00" autocomplete="off">
+        </div>
+
+        <div class="preview-box">
+          <div class="preview-label">Xem trước gói 7 byte</div>
+          <div id="edit-preview-hex" class="mono">—</div>
+          <div id="edit-preview-label" class="muted-sm">—</div>
+        </div>
+
+        <div id="edit-error" class="form-error" hidden></div>
+      </div>
+
+      <div class="dialog-foot">
+        <button id="dlg-btn-cancel" class="btn btn-secondary btn-sm" type="button">Hủy</button>
+        <button id="dlg-btn-save" class="btn btn-primary btn-sm" type="submit">Lưu &amp; Xác minh</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: Confirm Enter Bootloader -->
+  <dialog id="dialog-enter-bl" class="dialog">
+    <form method="dialog">
+      <div class="dialog-head">
+        <h3>Chuyển chuột vào Bootloader?</h3>
+        <button id="dlg-bl-close" class="btn btn-icon btn-sm" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p>Thao tác này gửi lệnh vào Bootloader (<span class="mono">258a:2103</span>) chỉ áp dụng cho chuột cắm dây (<span class="mono">258a:2018</span>).</p>
+        <p class="mt-sm muted-sm">Chuột sẽ ngắt kết nối ứng dụng và liệt kê lại dưới PID <span class="mono">258a:2103</span>. Để thoát, dùng lệnh Exit trong chế độ Bootloader hoặc rút/cắm lại cáp USB.</p>
+      </div>
+      <div class="dialog-foot">
+        <button id="dlg-bl-cancel" class="btn btn-secondary btn-sm" type="button">Hủy</button>
+        <button id="dlg-bl-confirm" class="btn btn-danger btn-sm" type="button">Xác nhận vào Bootloader</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

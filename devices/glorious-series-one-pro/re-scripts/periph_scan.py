@@ -34,6 +34,8 @@ PERIPH = {
     0x5002A: f'CRYPTOCELL ({NOT_ON_52820})', 0x10000: 'FICR', 0x10001: 'UICR',
 }
 
+if len(sys.argv) != 2:
+    sys.exit(__doc__)
 data, lo, _hi, _sla, _n = compx_hex_tool.parse_compx_hex(Path(sys.argv[1]))
 found = {}
 for off in range(-lo % 4, len(data) - 3, 4):

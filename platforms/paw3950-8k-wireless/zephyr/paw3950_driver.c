@@ -30,6 +30,7 @@
 #include <zephyr/drivers/spi.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
 
 #include "motion_sync.h"
 
@@ -43,6 +44,8 @@ LOG_MODULE_REGISTER(paw3950);
 #define PAW3950_REG_PRODUCT_ID   0x00u
 #define PAW3950_REG_MOTION_BURST 0x16u
 #define PAW3950_WRITE_BIT        0x80u
+/* Max consecutive bursts per wake in IRQ mode before yielding to prevent starvation. */
+#define PAW3950_MAX_IRQ_BURSTS   16u
 
 struct paw3950_reg_pair {
 	uint8_t reg;
@@ -99,6 +102,7 @@ struct paw3950_data {
 	K_KERNEL_STACK_MEMBER(poll_stack, 1024);
 	struct k_spinlock accum_lock;
 	struct motion_accum accum;
+	atomic_t slot_mode;
 };
 
 static int paw3950_reg_read(const struct device *dev, uint8_t reg, uint8_t *val)
@@ -167,7 +171,6 @@ static int paw3950_burst_read(const struct device *dev, uint8_t out[PAW3950_BURS
 		err = spi_read_dt(&cfg->spi, &rx_set);
 	}
 	(void)spi_release_dt(&cfg->spi);
-	k_busy_wait(cfg->t_bexit_us);
 	return err;
 }
 
@@ -200,6 +203,7 @@ void paw3950_trigger_slot_read(const struct device *dev)
 		return;
 	}
 	struct paw3950_data *data = dev->data;
+	atomic_set(&data->slot_mode, 1);
 	k_sem_give(&data->poll_sem);
 }
 
@@ -219,14 +223,40 @@ static void paw3950_poll_thread_fn(void *p1, void *p2, void *p3)
 			continue;
 		}
 		/*
-		 * Perform strictly ONE burst read per wake so a 4 kHz (250 us) slot is never
-		 * overrun and K_PRIO_COOP(1) cannot starve lower-priority threads on a stuck pin.
+		 * Slot-timer mode: strictly ONE burst read per wake so a 4K/8K slot is never
+		 * overrun. IRQ mode: drain while MOTION stays asserted (bounded, then backoff)
+		 * so edge-triggered IRQs cannot stall when MOTION stays low across a burst read.
 		 */
-		if (paw3950_burst_read(dev, burst) == 0) {
-			k_spinlock_key_t key = k_spin_lock(&data->accum_lock);
-			(void)motion_accum_push_burst(&data->accum, burst, sizeof(burst),
-						      cfg->swap_xy, cfg->invert_x, cfg->invert_y);
-			k_spin_unlock(&data->accum_lock, key);
+		uint32_t max_bursts = (atomic_get(&data->slot_mode) != 0) ? 1u
+									  : PAW3950_MAX_IRQ_BURSTS;
+		for (uint32_t i = 0; i < max_bursts; i++) {
+			int err = paw3950_burst_read(dev, burst);
+			if (err == 0) {
+				k_spinlock_key_t key = k_spin_lock(&data->accum_lock);
+				(void)motion_accum_push_burst(&data->accum, burst, sizeof(burst),
+							      cfg->swap_xy, cfg->invert_x,
+							      cfg->invert_y);
+				k_spin_unlock(&data->accum_lock, key);
+			}
+			/* Enforce CS-high exit time after publishing burst so drain sees data sooner. */
+			k_busy_wait(cfg->t_bexit_us);
+			if (max_bursts == 1u) {
+				break;
+			}
+			if (err != 0) {
+				if (gpio_pin_get_dt(&cfg->irq_gpio) > 0) {
+					k_msleep(1);
+					k_sem_give(&data->poll_sem);
+				}
+				break;
+			}
+			if (gpio_pin_get_dt(&cfg->irq_gpio) <= 0) {
+				break;
+			}
+			if (i + 1u == max_bursts) {
+				k_msleep(1);
+				k_sem_give(&data->poll_sem);
+			}
 		}
 	}
 }
@@ -252,6 +282,7 @@ static int paw3950_init(const struct device *dev)
 	int err;
 
 	data->dev = dev;
+	atomic_clear(&data->slot_mode);
 	motion_accum_init(&data->accum, cfg->slot_period_us, cfg->spi_margin_us, cfg->motion_sync);
 	k_sem_init(&data->poll_sem, 0, 1);
 
@@ -293,15 +324,17 @@ static int paw3950_init(const struct device *dev)
 		return err;
 	}
 
+	/* Omit sense-edge-mask in DT so Zephyr allocates a dedicated GPIOTE IN channel. */
+	err = gpio_pin_interrupt_configure_dt(&cfg->irq_gpio, GPIO_INT_EDGE_TO_ACTIVE);
+	if (err < 0) {
+		(void)gpio_remove_callback(cfg->irq_gpio.port, &data->irq_cb);
+		return err;
+	}
+
 	k_thread_create(&data->poll_thread, data->poll_stack,
 			K_KERNEL_STACK_SIZEOF(data->poll_stack), paw3950_poll_thread_fn,
 			(void *)dev, NULL, NULL, K_PRIO_COOP(1), 0, K_NO_WAIT);
 
-	/* Omit sense-edge-mask in DT so Zephyr allocates a dedicated GPIOTE IN channel. */
-	err = gpio_pin_interrupt_configure_dt(&cfg->irq_gpio, GPIO_INT_EDGE_TO_ACTIVE);
-	if (err < 0) {
-		return err;
-	}
 	/* Kick the thread once if MOTION is already asserted at boot. */
 	if (gpio_pin_get_dt(&cfg->irq_gpio) > 0) {
 		k_sem_give(&data->poll_sem);

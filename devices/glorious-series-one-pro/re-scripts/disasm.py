@@ -32,6 +32,7 @@ def w32(data, base, a):
 
 
 def dis(data, base, start, end):
+    start, end = max(start, base), min(end, base + len(data))
     a = start
     while a < end:
         for i in md.disasm(data[a - base : end - base], a):
@@ -44,9 +45,13 @@ def dis(data, base, start, end):
                     pass
             print(f"{i.address:08x}: {i.bytes.hex():10s} {i.mnemonic:8s} {i.op_str}{extra}")
             a = i.address + i.size
-        if a < end:  # capstone stops at data it cannot decode: skip one halfword
-            print(f'{a:08x}: .short {struct.unpack_from("<H", data, a - base)[0]:#06x}')
-            a += 2
+        if a < end:  # capstone stops at data it cannot decode: skip one halfword (or trailing byte)
+            if a + 2 <= end:
+                print(f'{a:08x}: .short {struct.unpack_from("<H", data, a - base)[0]:#06x}')
+                a += 2
+            else:
+                print(f"{a:08x}: .byte  {data[a - base]:#04x}")
+                a += 1
 
 
 def xref(data, base, targets):
@@ -72,14 +77,13 @@ def xref(data, base, targets):
 
 def track(data, base, lo, hi, max_age):
     insns, a = [], base
-    while a < base + len(data):
+    end = base + len(data)
+    while a < end:
         n = 0
-        for i in md.disasm(data[a - base :], a):
+        for i in md.disasm(data[a - base : a - base + 20000], a, 5000):
             insns.append(i)
             a, n = i.address + i.size, n + 1
-            if n > 5000:
-                break
-        else:
+        if n < 5000:
             a += 2
     regs, age = {}, {}
     for i in insns:
@@ -127,6 +131,10 @@ def main():
     ap.add_argument("--target", choices=compx_hex_tool.TARGETS, default="mouse")
     ap.add_argument("--age", type=int, default=40)
     args = ap.parse_args()
+    if args.cmd == "dis" and len(args.addr) not in (0, 2):
+        ap.error("dis takes either 0 or 2 hex addresses (start end)")
+    if args.cmd == "track" and len(args.addr) != 2:
+        ap.error("track takes 2 hex addresses (lo hi)")
     base = compx_hex_tool.TARGETS[args.target]
     data = compx_hex_tool.load_app_hex(args.hex_file, base)[0]
     if args.cmd == "dis":

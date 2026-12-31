@@ -29,11 +29,14 @@ def xfer(body, label, settle=lambda r: r[0] != 0xA0):
         if settle(r): break
     print(f'{label:46} {(time.monotonic() - t0) * 1000:5.1f} ms  {r[:16].hex(" ")}')
     return r
-# a) receiver-local link state (target 0, group 0, cmd 0x89)
-xfer([0, 0, 0, 0, 0, 0x89], 'a) receiver link state (local)')
-# b) open-directional-dpi GET_CAPABILITIES as specified (byte 2 = 0x01): must stay local and answer 0xA3
-req = bytearray(64); req[0:3] = b'DP\x01'; req[4] = 0x47; req[5] = 0xDF; req[6] = 0x01
-struct.pack_into('<H', req, 62, crc16(req[:62]))
-xfer(req, 'b) ODD GET_CAPABILITIES, byte2=0x01 (not relayed)')
-# c) stock version query relayed to the mouse (target 2): timing, 16 bytes back
-xfer([0, 0, 2, 0x06, 0x00, 0x81], 'c) stock version query via radio (target 0x02)')
+try:
+    # a) receiver-local link state (target 0, group 0, cmd 0x89)
+    xfer([0, 0, 0, 0, 0, 0x89], 'a) receiver link state (local)')
+    # b) open-directional-dpi GET_CAPABILITIES as specified (byte 2 = 0x01): must stay local and answer 0xA3
+    req = bytearray(64); req[0:3] = b'DP\x01'; req[4] = 0x47; req[5] = 0xDF; req[6] = 0x01
+    struct.pack_into('<H', req, 62, crc16(req[:62]))
+    xfer(req, 'b) ODD GET_CAPABILITIES, byte2=0x01 (not relayed)')
+    # c) stock version query relayed to the mouse (target 2): timing, 16 bytes back
+    xfer([0, 0, 2, 0x06, 0x00, 0x81], 'c) stock version query via radio (target 0x02)')
+finally:
+    os.close(fd)

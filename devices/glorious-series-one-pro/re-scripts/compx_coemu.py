@@ -574,8 +574,18 @@ def main():
                          'not link, radio-protocol.md 3.3)')
     ap.add_argument('--queries', type=int, default=1, help='relayed version queries to send back to back')
     a = ap.parse_args()
+    if a.move < 0:
+        ap.error('--move must be >= 0')
+    if a.outage:
+        parts = a.outage.split(',')
+        if len(parts) != 2:
+            ap.error('--outage must be START_MS,LEN_MS')
+        outage = (float(parts[0]) * 1000, float(parts[1]) * 1000)
+        if outage[0] < 0 or outage[1] < 0:
+            ap.error('--outage values must be >= 0')
+    else:
+        outage = (0, 0)
     sim, m, r = build(load(a.mouse_hex, MOUSE_SHA256), load(a.receiver_hex, RX_SHA256), a.sof_phase, 1000 * (1 + a.drift_ppm * 1e-6))
-    outage = tuple(float(x) * 1000 for x in a.outage.split(',')) if a.outage else (0, 0)
     answers = []
 
     def drop(t, name, freq, pkt):

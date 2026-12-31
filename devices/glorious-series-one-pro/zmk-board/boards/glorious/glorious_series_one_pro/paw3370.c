@@ -141,8 +141,9 @@ struct paw3370_config {
 struct paw3370_data {
 	const struct device *dev;
 	struct gpio_callback irq_cb;
-	struct k_work work;
+	struct k_work_delayable work;
 	uint16_t cpi;
+	bool burst_err_logged;
 };
 
 static int paw3370_reg_read(const struct device *dev, uint8_t reg, uint8_t *val)
@@ -364,17 +365,28 @@ static int paw3370_power_up_init(const struct device *dev)
 
 static void paw3370_work_handler(struct k_work *work)
 {
-	struct paw3370_data *data = CONTAINER_OF(work, struct paw3370_data, work);
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct paw3370_data *data = CONTAINER_OF(dwork, struct paw3370_data, work);
 	const struct device *dev = data->dev;
 	const struct paw3370_config *cfg = dev->config;
 	uint8_t burst[PAW3370_BURST_LEN];
+	int motion_active = 0;
 
 	for (uint32_t i = 0; i < PAW3370_MAX_BURSTS_PER_WORK; i++) {
 		int err = paw3370_burst_read(dev, burst);
 		if (err < 0) {
-			LOG_ERR("burst read failed: %d", err);
+			if (!data->burst_err_logged) {
+				LOG_ERR("burst read failed: %d", err);
+				data->burst_err_logged = true;
+			}
+			if (gpio_pin_get_dt(&cfg->irq_gpio) > 0) {
+				(void)k_work_reschedule(&data->work, K_MSEC(10));
+				return;
+			}
+			motion_active = 0;
 			break;
 		}
+		data->burst_err_logged = false;
 
 		if (burst[0] & PAW3370_MOTION_BIT) {
 			int16_t dx = (int16_t)sys_get_le16(&burst[2]);
@@ -405,14 +417,15 @@ static void paw3370_work_handler(struct k_work *work)
 		}
 
 		/* Stop looping once MOTION deasserts */
-		if (gpio_pin_get_dt(&cfg->irq_gpio) <= 0) {
+		motion_active = gpio_pin_get_dt(&cfg->irq_gpio);
+		if (motion_active <= 0) {
 			break;
 		}
 	}
 
 	/* If MOTION is still active after the batch cap, yield and continue */
-	if (gpio_pin_get_dt(&cfg->irq_gpio) > 0) {
-		k_work_submit(&data->work);
+	if (motion_active > 0) {
+		(void)k_work_schedule(&data->work, K_NO_WAIT);
 		return;
 	}
 
@@ -421,7 +434,7 @@ static void paw3370_work_handler(struct k_work *work)
 	/* Guard against an edge arriving right before re-enabling the interrupt */
 	if (gpio_pin_get_dt(&cfg->irq_gpio) > 0) {
 		(void)gpio_pin_interrupt_configure_dt(&cfg->irq_gpio, GPIO_INT_DISABLE);
-		k_work_submit(&data->work);
+		(void)k_work_schedule(&data->work, K_NO_WAIT);
 	}
 }
 
@@ -434,7 +447,7 @@ static void paw3370_irq_handler(const struct device *port, struct gpio_callback 
 	const struct paw3370_config *cfg = data->dev->config;
 
 	(void)gpio_pin_interrupt_configure_dt(&cfg->irq_gpio, GPIO_INT_DISABLE);
-	k_work_submit(&data->work);
+	(void)k_work_schedule(&data->work, K_NO_WAIT);
 }
 
 static int paw3370_init(const struct device *dev)
@@ -444,7 +457,7 @@ static int paw3370_init(const struct device *dev)
 	int err;
 
 	data->dev = dev;
-	k_work_init(&data->work, paw3370_work_handler);
+	k_work_init_delayable(&data->work, paw3370_work_handler);
 
 	if (!spi_is_ready_dt(&cfg->spi)) {
 		LOG_ERR("SPI bus not ready");
@@ -476,6 +489,7 @@ static int paw3370_init(const struct device *dev)
 
 	err = gpio_pin_interrupt_configure_dt(&cfg->irq_gpio, GPIO_INT_EDGE_TO_ACTIVE);
 	if (err < 0) {
+		(void)gpio_remove_callback(cfg->irq_gpio.port, &data->irq_cb);
 		LOG_ERR("failed to enable MOTION GPIO IRQ: %d", err);
 		return err;
 	}
@@ -483,7 +497,7 @@ static int paw3370_init(const struct device *dev)
 	/* Drain any motion already pending at boot */
 	if (gpio_pin_get_dt(&cfg->irq_gpio) > 0) {
 		(void)gpio_pin_interrupt_configure_dt(&cfg->irq_gpio, GPIO_INT_DISABLE);
-		k_work_submit(&data->work);
+		(void)k_work_schedule(&data->work, K_NO_WAIT);
 	}
 
 	return 0;

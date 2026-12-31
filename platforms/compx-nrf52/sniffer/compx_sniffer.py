@@ -24,15 +24,21 @@ Examples:
 """
 
 import argparse
-import fcntl
+import errno
 import os
 import select
 import struct
 import sys
-import termios
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+try:
+    import fcntl
+    import termios
+except ImportError:  # Windows: --selftest only
+    fcntl = None
+    termios = None
 
 PAIR_CHANNELS = (3, 49, 78)
 HOP_TABLE = bytes.fromhex("331b4c0430184908341a4d022f164807")
@@ -54,20 +60,24 @@ class RawPacket:
 
     @property
     def sof_offset_us(self) -> int:
-        return (self.ts_us - self.sof_us) & 0xFFFFFFFF if self.ts_us >= self.sof_us else (self.ts_us - self.sof_us) % 1000
+        diff = (self.ts_us - self.sof_us) & 0xFFFFFFFF
+        return (diff % 1000) if diff < 0x80000000 else (diff - 0x100000000) % 1000
 
 
 def parse_pkt_line(line: str) -> RawPacket | None:
     parts = line.strip().split()
     if not parts or parts[0] != "PKT" or len(parts) < 7:
         return None
-    ts_us = int(parts[1])
-    sof_us = int(parts[2])
-    ch = int(parts[3])
-    rssi_dbm = int(parts[4])
-    crc_ok = parts[5] == "1"
-    length = int(parts[6])
-    payload = bytes.fromhex(parts[7]) if len(parts) > 7 else b""
+    try:
+        ts_us = int(parts[1])
+        sof_us = int(parts[2])
+        ch = int(parts[3])
+        rssi_dbm = int(parts[4])
+        crc_ok = parts[5] == "1"
+        length = int(parts[6])
+        payload = bytes.fromhex(parts[7]) if len(parts) > 7 else b""
+    except ValueError:
+        return None
     return RawPacket(ts_us, sof_us, ch, rssi_dbm, crc_ok, length, payload)
 
 
@@ -122,18 +132,18 @@ class StreamDecoder:
 
     def decode(self, pkt: RawPacket) -> str:
         self.stats["total"] += 1
-        sof_off = (pkt.ts_us - pkt.sof_us) % 1000
+        sof_off = pkt.sof_offset_us
         if not pkt.crc_ok:
             self.stats["crc_bad"] += 1
             return f"ts={pkt.ts_us:10d} sof+{sof_off:3d}us ch={pkt.ch:2d} {pkt.rssi_dbm:4d}dBm CRC_BAD len={pkt.length} {pkt.payload.hex()}"
 
         # Connect channels (2403 / 2449 / 2478 MHz)
         if pkt.ch in PAIR_CHANNELS:
-            if pkt.length == 5 and pkt.payload[:1] == b"\x20":
+            if pkt.length == 5 and len(pkt.payload) >= 5 and pkt.payload[:1] == b"\x20":
                 self.stats["connect_req"] += 1
                 id_s = pkt.payload[1:5].hex() if self.show_rf_id else "<redacted>"
                 return f"ts={pkt.ts_us:10d} sof+{sof_off:3d}us ch={pkt.ch:2d} {pkt.rssi_dbm:4d}dBm CONN_REQ id={id_s}"
-            if pkt.length == 3 and pkt.payload[0] < 4:
+            if pkt.length == 3 and len(pkt.payload) >= 3 and pkt.payload[0] < 4:
                 self.stats["connect_ans"] += 1
                 row = pkt.payload[0]
                 frame_us = struct.unpack_from("<H", pkt.payload, 1)[0]
@@ -157,7 +167,7 @@ class StreamDecoder:
             self.stats["uplink"] += 1
             return f"ts={pkt.ts_us:10d} sof+{sof_off:3d}us ch={pkt.ch:2d} {pkt.rssi_dbm:4d}dBm UL_EMPTY(len=0)"
 
-        if pkt.length < 2:
+        if pkt.length < 2 or len(pkt.payload) < 2:
             return f"ts={pkt.ts_us:10d} sof+{sof_off:3d}us ch={pkt.ch:2d} {pkt.rssi_dbm:4d}dBm SHORT len={pkt.length} {pkt.payload.hex()}"
 
         b1, b2 = pkt.payload[0], pkt.payload[1]
@@ -196,15 +206,17 @@ class StreamDecoder:
 
 def read_rf_id_from_receiver() -> int:
     """Read 4-byte RF ID from attached 258a:2031 receiver via read-only local command 0x8A."""
-    node = next(
-        (
-            f"/dev/{h.name}"
-            for h in sorted(Path("/sys/class/hidraw").glob("hidraw*"))
-            if "0000258A:00002031" in (h / "device/uevent").read_text().upper()
-            and os.path.realpath(h / "device/..").endswith(":1.2")
-        ),
-        None,
-    )
+    if fcntl is None:
+        raise RuntimeError("--id-from-receiver requires Linux hidraw (fcntl unavailable)")
+    node = None
+    for h in sorted(Path("/sys/class/hidraw").glob("hidraw*")):
+        try:
+            uevent = (h / "device/uevent").read_text(errors="ignore").upper()
+        except OSError:
+            continue
+        if "0000258A:00002031" in uevent and os.path.realpath(h / "device/..").endswith(":1.2"):
+            node = f"/dev/{h.name}"
+            break
     if node is None:
         raise RuntimeError("No 258a:2031 receiver (interface 2) found for --id-from-receiver")
     ioc = lambda nr: (3 << 30) | (65 << 16) | (ord("H") << 8) | nr  # noqa: E731
@@ -224,16 +236,22 @@ def read_rf_id_from_receiver() -> int:
 
 
 def open_serial_raw(port: str) -> int:
+    if termios is None:
+        raise RuntimeError("Live serial capture requires POSIX termios (Linux/macOS); use --selftest on Windows")
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-    attrs = termios.tcgetattr(fd)
-    attrs[0] = 0  # iflag
-    attrs[1] = 0  # oflag
-    attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
-    attrs[3] = 0  # lflag (raw, no echo)
-    attrs[4] = termios.B115200
-    attrs[5] = termios.B115200
-    termios.tcsetattr(fd, termios.TCSANOW, attrs)
-    return fd
+    try:
+        attrs = termios.tcgetattr(fd)
+        attrs[0] = 0  # iflag
+        attrs[1] = 0  # oflag
+        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attrs[3] = 0  # lflag (raw, no echo)
+        attrs[4] = termios.B115200
+        attrs[5] = termios.B115200
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def selftest() -> int:
@@ -295,14 +313,25 @@ def main() -> int:
         rf_id = int(args.id, 16)
 
     fd = open_serial_raw(args.port)
-    raw_f = args.raw_out.open("w", encoding="ascii") if args.raw_out else None
+    raw_f = None
     dec = StreamDecoder(show_rf_id=args.show_rf_id)
 
     def send_cmd(cmd: str) -> None:
-        os.write(fd, (cmd + "\n").encode("ascii"))
+        view = memoryview((cmd + "\n").encode("ascii"))
+        deadline = time.monotonic() + 1.0
+        while view:
+            try:
+                written = os.write(fd, view)
+                view = view[written:]
+            except (BlockingIOError, InterruptedError):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Timed out sending command: {cmd}") from None
+                time.sleep(0.005)
         time.sleep(0.05)
 
     try:
+        if args.raw_out:
+            raw_f = args.raw_out.open("w", encoding="ascii")
         if rf_id is not None:
             send_cmd(f"id {rf_id:08x}")
         if args.mode == "follow":
@@ -318,10 +347,22 @@ def main() -> int:
             r, _, _ = select.select([fd], [], [], 0.1)
             if not r:
                 continue
-            chunk = os.read(fd, 4096)
-            if not chunk:
+            try:
+                chunk = os.read(fd, 4096)
+            except BlockingIOError:
                 continue
+            except OSError as e:
+                if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EINTR):
+                    continue
+                print(f"[DONGLE] Disconnected: {e}", file=sys.stderr)
+                break
+            if not chunk:
+                print("[DONGLE] Disconnected (EOF)", file=sys.stderr)
+                break
             buf += chunk
+            if len(buf) > 65536 and b"\n" not in buf:
+                buf = b""
+                continue
             while b"\n" in buf:
                 raw_line, buf = buf.split(b"\n", 1)
                 line = raw_line.decode("ascii", errors="replace").strip()
@@ -345,7 +386,10 @@ def main() -> int:
             send_cmd("stop")
         except OSError:
             pass
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
         if raw_f is not None:
             raw_f.close()
         print("Stats:", dec.stats)

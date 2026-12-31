@@ -36,6 +36,9 @@ uint32_t rf_slot_period_us(enum rf_poll_rate rate)
 
 void rf_8k_encode(const struct rf_8k_report *rep, uint8_t out[RF_8K_PAYLOAD_BYTES])
 {
+	if (rep == 0 || out == 0) {
+		return;
+	}
 	uint16_t ux = (uint16_t)rep->dx;
 	uint16_t uy = (uint16_t)rep->dy;
 
@@ -50,6 +53,9 @@ void rf_8k_encode(const struct rf_8k_report *rep, uint8_t out[RF_8K_PAYLOAD_BYTE
 
 void rf_8k_decode(const uint8_t in[RF_8K_PAYLOAD_BYTES], struct rf_8k_report *rep)
 {
+	if (in == 0 || rep == 0) {
+		return;
+	}
 	rep->seq = in[0];
 	rep->buttons = in[1];
 	rep->dx = (int16_t)((uint16_t)in[2] | ((uint16_t)in[3] << 8));
@@ -75,12 +81,13 @@ uint32_t rf_8k_transaction_us(const struct rf_link_profile *p, uint8_t payload_b
 	}
 
 	uint32_t framing = (uint32_t)p->preamble_bytes + p->addr_bytes + p->header_bytes + p->crc_bytes;
-	uint32_t data_air_us = ((framing + payload_bytes) * 8u) / p->phy_mbps;
+	uint32_t us_per_byte = (p->phy_mbps == 2u) ? 4u : 2u;
+	uint32_t data_air_us = (framing + payload_bytes) * us_per_byte;
 	/* Note: minor rx_disable_us (~0..1 us on nRF52840) is folded into tx_ramp_us / rx_ramp_us. */
 	uint32_t total_us = (uint32_t)p->tx_ramp_us + data_air_us + p->tx_disable_us;
 
 	if (p->ack_per_packet) {
-		uint32_t ack_air_us = (framing * 8u) / p->phy_mbps;
+		uint32_t ack_air_us = framing * us_per_byte;
 		total_us += (uint32_t)p->rx_ramp_us + ack_air_us;
 	}
 	return total_us;
@@ -122,11 +129,13 @@ int8_t rf_sof_compute_phase_correction(uint32_t rx_end_us, uint32_t next_sof_us,
 	/* Wrap phase error into [-slot_us/2, +slot_us/2] to find shortest steering direction. */
 	int32_t slot_i = (int32_t)slot_us;
 	int32_t half = slot_i / 2;
-	err %= slot_i;
-	if (err > half) {
-		err -= slot_i;
-	} else if (err < -half) {
-		err += slot_i;
+	if (err > half || err < -half) {
+		err %= slot_i;
+		if (err > half) {
+			err -= slot_i;
+		} else if (err < -half) {
+			err += slot_i;
+		}
 	}
 
 	int32_t lim = (int32_t)max_step_us;
@@ -154,8 +163,12 @@ uint32_t rf_sof_next_slot_us(uint32_t slot_us, int8_t ack_delta_us, int8_t max_s
 	} else if (step < -lim) {
 		step = -lim;
 	}
-	int32_t next = (int32_t)slot_us - step;
-	return (next > 0) ? (uint32_t)next : 1u;
+	if (step >= 0) {
+		uint32_t dec = (uint32_t)step;
+		return (slot_us > dec) ? (slot_us - dec) : 1u;
+	}
+	uint32_t inc = (uint32_t)(-step);
+	return (slot_us <= UINT32_MAX - inc) ? (slot_us + inc) : UINT32_MAX;
 }
 
 bool rf_can_send_async_click(uint32_t elapsed_in_slot_us, uint32_t slot_us,

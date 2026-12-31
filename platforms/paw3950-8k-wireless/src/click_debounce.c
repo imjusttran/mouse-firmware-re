@@ -108,6 +108,9 @@ static void reconcile_after_lockout(struct click_bank *bank, uint8_t idx, uint32
 
 void click_bank_init(struct click_bank *bank, const struct click_button_cfg cfgs[CLICK_MAX_BUTTONS])
 {
+	if (bank == 0 || cfgs == 0) {
+		return;
+	}
 	bank->mask = 0u;
 	bank->urgent_edges = 0u;
 	for (uint8_t i = 0; i < CLICK_MAX_BUTTONS; i++) {
@@ -129,6 +132,7 @@ bool click_update_spst(struct click_bank *bank, uint8_t idx, bool pressed, uint3
 		return false;
 	}
 	struct click_button_state *s = &bank->btn[idx];
+	bool prev_raw = s->raw_pressed;
 	/* Always record latest physical pin level before checking lockout. */
 	s->raw_pressed = pressed;
 
@@ -145,6 +149,10 @@ bool click_update_spst(struct click_bank *bank, uint8_t idx, bool pressed, uint3
 		if (s->lockout_active) {
 			if (!lockout_expired(s, now_us)) {
 				return false;
+			}
+			if (!pressed && !prev_raw && s->reported_pressed) {
+				reconcile_after_lockout(bank, idx, now_us);
+				return !s->reported_pressed;
 			}
 			s->lockout_active = false;
 		}
@@ -263,9 +271,11 @@ uint8_t click_bank_snapshot(struct click_bank *bank, uint32_t now_us)
 	}
 	for (uint8_t i = 0; i < CLICK_MAX_BUTTONS; i++) {
 		struct click_button_state *s = &bank->btn[i];
-		if (s->lockout_active && lockout_expired(s, now_us)) {
-			reconcile_after_lockout(bank, i, now_us);
-		} else if (s->cfg.mode == CLICK_MODE_EAGER_PRESS_DEFER_RELEASE && !s->lockout_active) {
+		if (s->lockout_active) {
+			if (lockout_expired(s, now_us)) {
+				reconcile_after_lockout(bank, i, now_us);
+			}
+		} else if (s->release_pending) {
 			(void)advance_defer_release(bank, i, now_us);
 		}
 	}

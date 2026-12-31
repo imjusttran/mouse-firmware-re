@@ -74,14 +74,14 @@ def crc(cfg, bits):
 
 def whiten(cfg, bits):
     """BLE-style whitening, x^7 + x^4 + 1; DATAWHITEIV bit 6 is LFSR position 0, bit 0 is position 6."""
-    iv = cfg['DATAWHITEIV'] | 0x40
-    pos = [(iv >> (6 - k)) & 1 for k in range(7)]
+    reg = cfg['DATAWHITEIV'] | 0x40
     out = []
     for b in bits:
-        o = pos[6]
+        o = reg & 1
         out.append(b ^ o)
-        pos = [o] + pos[:6]
-        pos[4] ^= o
+        reg = (reg >> 1) | (o << 6)
+        if o:
+            reg ^= 0x04
     return out
 
 
@@ -117,10 +117,14 @@ def parse_air(cfg, bits):
     pdu = bits[8 + alen:]
     if cfg['PCNF1'] & (1 << 25):
         pdu = whiten(cfg, pdu)
+    if len(pdu) < 8:
+        return match, b'', False
     n = _byte(pdu[:8], big)
     n = min(n, cfg['PCNF1'] & 0xFF)
     nc = cfg['CRCCNF'] & 3
     body = pdu[:8 * (1 + n)]
+    if len(pdu) < 8 * (1 + n + nc):
+        return match, bytes(_byte(body[i:i + 8], big) for i in range(0, len(body), 8)), False
     rx_crc = sum(b << (8 * nc - 1 - i) for i, b in enumerate(pdu[8 * (1 + n):8 * (1 + n + nc)]))
     ok = crc(cfg, (addr if not cfg['CRCCNF'] & 0x100 else []) + body) == rx_crc
     return match, bytes(_byte(body[i:i + 8], big) for i in range(0, len(body), 8)), ok
@@ -186,12 +190,14 @@ def relay_chunks(body):
 
 def describe(packet, downlink=False, search=False):
     """One-line summary. search=True: the packet belongs to the connect exchange (states 4-6 / 1-3)."""
+    if not packet:
+        return 'empty'
     n = packet[0]
-    if search and not downlink and n == 5 and packet[1] == 0x20:
+    if search and not downlink and n == 5 and len(packet) >= 6 and packet[1] == 0x20:
         return f'connect request id={struct.unpack_from("<I", packet, 2)[0]:#010x}'
-    if search and downlink and n == 3:
+    if search and downlink and n == 3 and len(packet) >= 4:
         return f'connect answer row={packet[1]} frame={struct.unpack_from("<H", packet, 2)[0]}'
-    if n < 2:
+    if n < 2 or len(packet) < 3:
         return 'short ' + packet.hex()
     b1, b2 = packet[1], packet[2]
     head = (f'ACK next_ul={b1} dl_seq={b2 & 0x3F} timing={b2 & 0xC0:#04x}' if downlink

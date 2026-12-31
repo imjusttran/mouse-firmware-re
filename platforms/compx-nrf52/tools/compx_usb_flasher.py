@@ -113,10 +113,12 @@ def find_hidraw_feature_node(target_vid: int, target_pid: int, sysfs: str = "/sy
     matches = []
     for sys_path in sorted(glob.glob(f"{sysfs}/hidraw*"), key=lambda p: int(p.rsplit("hidraw", 1)[1])):
         uevent_path = Path(sys_path) / "device" / "uevent"
-        if not uevent_path.exists():
+        try:
+            uevent_text = uevent_path.read_text(errors="ignore")
+        except OSError:
             continue
         vid = pid = None
-        for line in uevent_path.read_text(errors="ignore").splitlines():
+        for line in uevent_text.splitlines():
             if line.startswith("HID_ID="):
                 parts = line.split("=")[1].split(":")
                 if len(parts) == 3:
@@ -124,7 +126,10 @@ def find_hidraw_feature_node(target_vid: int, target_pid: int, sysfs: str = "/sy
         if vid != target_vid or pid != target_pid:
             continue
         rdesc_path = Path(sys_path) / "device" / "report_descriptor"
-        rdesc = rdesc_path.read_bytes() if rdesc_path.exists() else b""
+        try:
+            rdesc = rdesc_path.read_bytes()
+        except OSError:
+            rdesc = b""
         if b"\x06\xff\xff" in rdesc and b"\xb1\x02" in rdesc:
             matches.append(Path("/dev") / Path(sys_path).name)
 
@@ -156,7 +161,9 @@ class HidrawTransport:
 
     def get_feature(self, fd) -> bytes:
         buf = bytearray(65)
-        fcntl.ioctl(fd, HIDIOCGFEATURE(65), buf)
+        n = fcntl.ioctl(fd, HIDIOCGFEATURE(65), buf)
+        if 0 < n < 65:
+            raise OSError(errno.EIO, f"HIDIOCGFEATURE returned {n} bytes (expected 65)")
         return bytes(buf[1:65])
 
 
@@ -240,8 +247,10 @@ class CompxHidDevice:
 
     def close(self):
         if self.handle is not None:
-            transport.close(self.handle)
-            self.handle = None
+            try:
+                transport.close(self.handle)
+            finally:
+                self.handle = None
 
     def __enter__(self):
         return self
@@ -605,10 +614,12 @@ def cmd_dump(args) -> int:
                 break
             if (addr + BLOCK - start) % 0x10000 == 0:
                 print(f"       read up to 0x{addr + BLOCK:08X}")
+        if not data:
+            raise RuntimeError(f"No bytes read starting at 0x{start:08X}; nothing written")
         text = compx_hex_tool.encode_compx_hex(bytes(data), base_addr=start)
         if start != app_base:  # no vector table here: drop the derived start address
             text = "".join(line for line in text.splitlines(True) if not line.startswith(":04000005"))
-        out.write_text(text)
+        out.write_text(text, encoding="ascii", newline="")
         used = [start + o for o in range(0, len(data), 0x1000) if data[o : o + 0x1000].strip(b"\xFF")]
         print(f"[DUMP] Wrote {out}: 0x{start:08X}..0x{start + len(data) - 1:08X} ({len(data)} bytes), "
               f"SHA256={hashlib.sha256(data).hexdigest()}")

@@ -104,7 +104,9 @@ static void test_eager_press_defer_release_and_late_latch(void)
 	assert(click_update_spst(&bank, 0, false, 0x000007B8u) == true);  /* 3000 us */
 	assert((bank.mask & 1u) == 0u);
 
-	/* Zero-lockout variant + NULL bank guard on late-latch. */
+	/* Zero-lockout variant + NULL guards on init/late-latch. */
+	click_bank_init(0, 0);
+	click_bank_init(&bank, 0);
 	cfgs[1] = (struct click_button_cfg){
 		.mode = CLICK_MODE_EAGER_PRESS_DEFER_RELEASE,
 		.press_lockout_us = 0u,
@@ -115,6 +117,18 @@ static void test_eager_press_defer_release_and_late_latch(void)
 	assert(click_update_spst(&bank, 1, false, 11u) == true && (bank.mask & 2u) == 0u);
 	urgent = true;
 	assert(click_bank_late_latch(0, 0u, &urgent) == 0u && urgent == false);
+
+	/* Delayed update after release inside press lockout reconciles from expiry_us (matches snapshot). */
+	click_bank_init(&bank, cfgs);
+	assert(click_update_spst(&bank, 0, true, 0u) == true);
+	assert(click_update_spst(&bank, 0, false, 500u) == false);
+	assert(click_update_spst(&bank, 0, false, 4000u) == true);
+	assert((bank.mask & 1u) == 0u);
+	assert(click_update_spst(&bank, 0, true, 5000u) == true);
+	assert(click_update_spst(&bank, 0, false, 5500u) == false);
+	assert(click_update_spst(&bank, 0, false, 6500u) == false); /* defer started at expiry=6000 */
+	assert(click_update_spst(&bank, 0, false, 8999u) == false);
+	assert(click_update_spst(&bank, 0, false, 9000u) == true && (bank.mask & 1u) == 0u);
 }
 
 static void test_optical_and_spdt(void)
@@ -175,6 +189,7 @@ static void test_motion_accum_and_spi_timing(void)
 	/* 2K slot (500 us) Motion Sync ON adds 250 us avg. */
 	acc.slot_period_us = RF_2K_SLOT_US;
 	assert(motion_sync_added_latency_us(&acc) == 250u);
+	motion_accum_init(0, RF_4K_SLOT_US, 30u, false);
 	assert(motion_accum_push_burst(0, 0, 0, false, false, false) == false);
 
 	/* Burst with motion bit clear is ignored. */
@@ -200,10 +215,12 @@ static void test_rf_2k_4k_8k_and_sof_pll(void)
 	assert(rf_usb_hs_binterval(RF_POLL_1K) == 4u && rf_slot_period_us(RF_POLL_1K) == 1000u);
 	assert(rf_usb_hs_binterval((enum rf_poll_rate)500) == 0u);
 
-	/* Payload encode/decode round-trip. */
+	/* Payload encode/decode round-trip + NULL guards. */
 	struct rf_8k_report in = { .seq = 255u, .buttons = 0x05u, .dx = -1234, .dy = 5678, .wheel = -3 };
 	uint8_t wire[RF_8K_PAYLOAD_BYTES];
 	struct rf_8k_report out = { 0 };
+	rf_8k_encode(0, wire);
+	rf_8k_decode(0, &out);
 	rf_8k_encode(&in, wire);
 	rf_8k_decode(wire, &out);
 	assert(out.seq == in.seq && out.buttons == in.buttons);
@@ -268,9 +285,11 @@ static void test_rf_2k_4k_8k_and_sof_pll(void)
 
 	/* 32-bit timer wraparound across 0xFFFFFFFF: next_sof=0x10, lead=0x20 -> target=0xFFFFFFF0, rx=0xFFFFFFF8 (+8 late). */
 	assert(rf_sof_compute_phase_correction(0xFFFFFFF8u, 0x00000010u, 0x20u, RF_4K_SLOT_US, 15) == 8);
-	/* Guard against slot_us > INT32_MAX signed wraparound. */
+	/* Guard against slot_us > INT32_MAX and signed overflow near INT32_MAX. */
 	assert(rf_sof_compute_phase_correction(100u, 200u, 10u, 0x80000001u, 15) == 0);
 	assert(rf_sof_next_slot_us(0x80000001u, 10, 15) == 0x80000001u);
+	assert(rf_sof_next_slot_us((uint32_t)INT32_MAX, -10, 15) == (uint32_t)INT32_MAX + 10u);
+	assert(rf_sof_next_slot_us(10u, 15, 15) == 1u);
 }
 
 int main(void)

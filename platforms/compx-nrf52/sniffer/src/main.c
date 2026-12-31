@@ -79,8 +79,8 @@ static volatile uint32_t ring_tail;
 static volatile uint32_t rx_count;
 static volatile uint32_t drop_count;
 
-/* Double-buffered DMA buffers: [LENGTH][PAYLOAD 0..63] */
-static uint8_t rx_dma[2][1 + MAX_PAYLOAD_LEN] __aligned(4);
+/* Double-buffered DMA buffers: [LENGTH][PAYLOAD 0..63], each 4-byte aligned */
+static uint8_t rx_dma[2][(1 + MAX_PAYLOAD_LEN + 3) & ~3] __aligned(4);
 static volatile uint8_t cur_dma_idx;
 
 static volatile uint32_t g_base1 = 0x11223344u;
@@ -97,6 +97,7 @@ static volatile uint32_t g_follow_missed;
 static char cmd_buf[96];
 static volatile size_t cmd_len;
 static volatile bool cmd_ready;
+static volatile bool cmd_overflow;
 
 static const struct device *cdc_dev;
 
@@ -117,10 +118,15 @@ static void radio_stop(void)
 {
 	NRF_RADIO->INTENCLR = 0xFFFFFFFFu;
 	NRF_RADIO->SHORTS = 0;
-	NRF_RADIO->EVENTS_DISABLED = 0;
-	NRF_RADIO->TASKS_DISABLE = 1;
-	while (!NRF_RADIO->EVENTS_DISABLED) {
+	if (NRF_RADIO->STATE != RADIO_STATE_STATE_Disabled) {
+		NRF_RADIO->EVENTS_DISABLED = 0;
+		NRF_RADIO->TASKS_DISABLE = 1;
+		uint32_t guard = 100000u;
+		while (!NRF_RADIO->EVENTS_DISABLED && --guard) {
+		}
 	}
+	NRF_RADIO->EVENTS_DISABLED = 0;
+	(void)NRF_RADIO->EVENTS_DISABLED;
 }
 
 static void radio_tune_and_start(uint8_t ch)
@@ -137,6 +143,7 @@ static void radio_tune_and_start(uint8_t ch)
 	NRF_RADIO->EVENTS_ADDRESS = 0;
 	NRF_RADIO->EVENTS_END = 0;
 	NRF_RADIO->EVENTS_RSSIEND = 0;
+	(void)NRF_RADIO->EVENTS_END;
 
 	NRF_RADIO->SHORTS = RADIO_SHORTS_READY_START_Msk |
 			    RADIO_SHORTS_END_START_Msk |
@@ -205,12 +212,14 @@ static void radio_isr(const void *arg)
 
 	if (NRF_RADIO->EVENTS_ADDRESS) {
 		NRF_RADIO->EVENTS_ADDRESS = 0;
+		(void)NRF_RADIO->EVENTS_ADDRESS;
 		/* START already latched rx_dma[cur_dma_idx]; point next END->START at the other buffer. */
 		NRF_RADIO->PACKETPTR = (uint32_t)rx_dma[cur_dma_idx ^ 1u];
 	}
 
 	if (NRF_RADIO->EVENTS_END) {
 		NRF_RADIO->EVENTS_END = 0;
+		(void)NRF_RADIO->EVENTS_END;
 
 		uint8_t idx = cur_dma_idx;
 		cur_dma_idx = idx ^ 1u;
@@ -225,9 +234,11 @@ static void radio_isr(const void *arg)
 		}
 
 		rx_count++;
-		uint32_t next_head = (ring_head + 1u) & RING_MASK;
-		if (next_head != ring_tail) {
-			struct pkt_entry *e = &ring[ring_head];
+		uint32_t head = __atomic_load_n(&ring_head, __ATOMIC_RELAXED);
+		uint32_t tail = __atomic_load_n(&ring_tail, __ATOMIC_ACQUIRE);
+		uint32_t next_head = (head + 1u) & RING_MASK;
+		if (next_head != tail) {
+			struct pkt_entry *e = &ring[head];
 			e->ts_us = ts;
 			e->sof_us = sof;
 			e->ch = g_channel;
@@ -237,7 +248,7 @@ static void radio_isr(const void *arg)
 			if (len > 0) {
 				memcpy(e->payload, &rx_dma[idx][1], len);
 			}
-			ring_head = next_head;
+			__atomic_store_n(&ring_head, next_head, __ATOMIC_RELEASE);
 		} else {
 			drop_count++;
 		}
@@ -263,16 +274,21 @@ static void cdc_isr(const struct device *dev, void *user_data)
 	while (uart_irq_update(dev) && uart_irq_rx_ready(dev)) {
 		uint8_t c;
 		while (uart_fifo_read(dev, &c, 1) == 1) {
-			if (cmd_ready) {
+			if (__atomic_load_n(&cmd_ready, __ATOMIC_ACQUIRE)) {
 				continue;
 			}
 			if (c == '\r' || c == '\n') {
-				if (cmd_len > 0) {
+				if (cmd_overflow) {
+					cmd_len = 0;
+					cmd_overflow = false;
+				} else if (cmd_len > 0) {
 					cmd_buf[cmd_len] = '\0';
-					cmd_ready = true;
+					__atomic_store_n(&cmd_ready, true, __ATOMIC_RELEASE);
 				}
 			} else if (cmd_len + 1 < sizeof(cmd_buf)) {
 				cmd_buf[cmd_len++] = (char)c;
+			} else {
+				cmd_overflow = true;
 			}
 		}
 	}
@@ -297,46 +313,67 @@ static void handle_command(char *line)
 		line++;
 	}
 	if (strncmp(line, "id ", 3) == 0) {
-		unsigned long v = strtoul(line + 3, NULL, 16);
+		char *end = NULL;
+		unsigned long v = strtoul(line + 3, &end, 16);
+		if (end == line + 3) {
+			cdc_write_str("ERR invalid id hex\n");
+			return;
+		}
+		unsigned int key = irq_lock();
 		g_base1 = (uint32_t)v;
 		if (g_mode != MODE_STOPPED) {
 			radio_tune_and_start(g_channel);
 		}
+		irq_unlock(key);
 		print_status();
 	} else if (strncmp(line, "ch ", 3) == 0) {
-		unsigned long ch = strtoul(line + 3, NULL, 0);
-		if (ch <= 100) {
+		char *end = NULL;
+		unsigned long ch = strtoul(line + 3, &end, 0);
+		if (end != line + 3 && ch <= 100) {
+			unsigned int key = irq_lock();
 			g_mode = MODE_FIXED;
 			g_follow_linked = false;
 			radio_tune_and_start((uint8_t)ch);
+			irq_unlock(key);
 			print_status();
 		} else {
 			cdc_write_str("ERR ch out of range (0..100)\n");
 		}
 	} else if (strncmp(line, "row ", 4) == 0) {
 		char *p = line + 4;
-		unsigned long r = strtoul(p, &p, 0);
-		unsigned long idx = (*p) ? strtoul(p, NULL, 0) : 0;
+		char *end = NULL;
+		unsigned long r = strtoul(p, &end, 0);
+		if (end == p) {
+			cdc_write_str("ERR invalid row\n");
+			return;
+		}
+		unsigned long idx = (*end) ? strtoul(end, NULL, 0) : 0;
+		unsigned int key = irq_lock();
 		g_mode = MODE_FIXED;
 		g_follow_linked = false;
 		radio_tune_and_start(HOP_TABLE[4u * (r & 3u) + (idx & 3u)]);
+		irq_unlock(key);
 		print_status();
-	} else if (strncmp(line, "follow", 6) == 0) {
+	} else if (strncmp(line, "follow", 6) == 0 && (line[6] == '\0' || line[6] == ' ')) {
 		unsigned long ch = (line[6] == ' ') ? strtoul(line + 7, NULL, 0) : g_connect_ch;
 		if (ch > 100) {
 			ch = 3;
 		}
+		unsigned int key = irq_lock();
 		g_connect_ch = (uint8_t)ch;
 		g_mode = MODE_FOLLOW;
 		g_follow_linked = false;
 		g_last_good_us = timer2_now();
 		g_follow_missed = 0;
 		radio_tune_and_start(g_connect_ch);
+		irq_unlock(key);
 		print_status();
 	} else if (strcmp(line, "stop") == 0) {
+		unsigned int key = irq_lock();
 		g_mode = MODE_STOPPED;
 		g_follow_linked = false;
 		radio_stop();
+		irq_unlock(key);
 		print_status();
 	} else if (strcmp(line, "status") == 0) {
 		print_status();
@@ -351,6 +388,9 @@ static void emit_packet(const struct pkt_entry *e)
 	int pos = snprintf(line, sizeof(line), "PKT %lu %lu %u -%u %u %u ",
 			   (unsigned long)e->ts_us, (unsigned long)e->sof_us,
 			   e->ch, e->rssi_neg, e->crc_ok, e->len);
+	if (pos < 0 || pos >= (int)sizeof(line) - 1) {
+		return;
+	}
 	for (uint8_t i = 0; i < e->len && pos + 3 < (int)sizeof(line); i++) {
 		static const char HEX[] = "0123456789abcdef";
 		line[pos++] = HEX[e->payload[i] >> 4];
@@ -383,37 +423,46 @@ int main(void)
 	print_status();
 
 	while (1) {
-		if (cmd_ready) {
+		if (__atomic_load_n(&cmd_ready, __ATOMIC_ACQUIRE)) {
 			handle_command(cmd_buf);
 			cmd_len = 0;
-			cmd_ready = false;
+			__atomic_store_n(&cmd_ready, false, __ATOMIC_RELEASE);
 		}
 
-		while (ring_tail != ring_head) {
-			struct pkt_entry e = ring[ring_tail];
-			ring_tail = (ring_tail + 1u) & RING_MASK;
+		for (;;) {
+			uint32_t tail = __atomic_load_n(&ring_tail, __ATOMIC_RELAXED);
+			uint32_t head = __atomic_load_n(&ring_head, __ATOMIC_ACQUIRE);
+			if (tail == head) {
+				break;
+			}
+			struct pkt_entry e = ring[tail];
+			__atomic_store_n(&ring_tail, (tail + 1u) & RING_MASK, __ATOMIC_RELEASE);
 			emit_packet(&e);
 		}
 
 		/* In follow mode, track Compx 4x4 channel hops after >2.5 ms silence */
 		if (g_mode == MODE_FOLLOW && g_follow_linked) {
-			uint32_t now = timer2_now();
-			if ((uint32_t)(now - g_last_good_us) > 2500u) {
-				g_last_good_us = now;
-				g_hop_idx = (g_hop_idx + 1u) & 3u;
-				if (g_hop_idx == 0) {
-					g_hop_row = (g_hop_row + 1u) & 3u;
-				}
-				g_follow_missed++;
-				if (g_follow_missed >= 128u) {
-					/* Lost link (~256 ms): return to connect channel */
-					g_follow_linked = false;
-					g_follow_missed = 0;
-					radio_tune_and_start(g_connect_ch);
-				} else {
-					radio_tune_and_start(HOP_TABLE[4u * g_hop_row + g_hop_idx]);
+			unsigned int key = irq_lock();
+			if (g_mode == MODE_FOLLOW && g_follow_linked) {
+				uint32_t now = timer2_now();
+				if ((uint32_t)(now - g_last_good_us) > 2500u) {
+					g_last_good_us = now;
+					g_hop_idx = (g_hop_idx + 1u) & 3u;
+					if (g_hop_idx == 0) {
+						g_hop_row = (g_hop_row + 1u) & 3u;
+					}
+					g_follow_missed++;
+					if (g_follow_missed >= 128u) {
+						/* Lost link (~256 ms): return to connect channel */
+						g_follow_linked = false;
+						g_follow_missed = 0;
+						radio_tune_and_start(g_connect_ch);
+					} else {
+						radio_tune_and_start(HOP_TABLE[4u * g_hop_row + g_hop_idx]);
+					}
 				}
 			}
+			irq_unlock(key);
 		}
 
 		k_usleep(50);

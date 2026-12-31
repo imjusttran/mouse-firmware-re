@@ -9,7 +9,9 @@ from pathlib import Path
 node = None
 for h in sorted(Path('/sys/class/hidraw').glob('hidraw*')):
     u = (h / 'device/uevent').read_text().upper()
-    if '0000258A:00002031' in u and os.path.realpath(h / 'device/..').endswith(':1.2'): node = f'/dev/{h.name}'
+    if '0000258A:00002031' in u and os.path.realpath(h / 'device/..').endswith(':1.2'):
+        node = f'/dev/{h.name}'
+        break
 if node is None:
     sys.exit('no 258a:2031 receiver (interface 2) found')
 print('receiver feature node:', node)
@@ -23,6 +25,9 @@ def query(body, label):
         if r[5] == body[5] and r[0] in (0xA1, 0xA0, 0xA2, 0xA3, 0xA4):
             print(f'{label}: after {(i + 1) * 25} ms -> {r[:20].hex(" ")}'); return r
     print(f'{label}: no matching reply, last {r[:20].hex(" ")}')
-for target in (0x00, 0x02):
-    query([0, 0, target, 0x06, 0x00, 0x81], f'version  target 0x{target:02X}')
-    query([0, 0, target, 0x02, 0x00, 0x83], f'battery  target 0x{target:02X}')
+try:
+    for target in (0x00, 0x02):
+        query([0, 0, target, 0x06, 0x00, 0x81], f'version  target 0x{target:02X}')
+        query([0, 0, target, 0x02, 0x00, 0x83], f'battery  target 0x{target:02X}')
+finally:
+    os.close(fd)

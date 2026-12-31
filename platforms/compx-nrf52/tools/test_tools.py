@@ -344,9 +344,44 @@ def test_flasher(tmp: Path):
     assert run(fl.cmd_dump, out=str(out), start=BASE, end=0x100000, stay_in_bl=False) == 0 and m.mode == "app"
     data, lo, hi, *_ = hx.parse_compx_hex(out)
     assert (lo, hi) == (BASE, fl.READ_TOP), "dump stops where reads are refused"
+    assert b"\r\r\n" not in out.read_bytes(), "dump must not double CR on Windows"
     assert data == bytes(m.flash[BASE + fl.BANK_OFFSET : hi + fl.BANK_OFFSET]), "dump returns the second copy"
     assert isinstance(run(fl.cmd_dump, out=str(out), start=BASE, end=0x100000, stay_in_bl=False), ValueError)
     assert not any(m.programs), "dump must never program"
+
+    # First block refused: dump must raise without creating an invalid empty .hex file
+    m = MockDevice(mode="bl", read_top=BASE).install()
+    empty_out = tmp / "empty.hex"
+    err = run(fl.cmd_dump, out=str(empty_out), start=BASE, end=BASE + 32, stay_in_bl=True)
+    assert isinstance(err, RuntimeError) and "No bytes read" in str(err) and not empty_out.exists()
+
+    # CompxHidDevice.close() clears handle even when transport.close raises
+    m = MockDevice(mode="bl").install()
+    def fail_close(_h):
+        raise OSError(errno.ENODEV, "gone")
+    saved_close = fl.transport.close
+    fl.transport.close = fail_close
+    try:
+        dev = fl.CompxHidDevice(fl.transport.find(0x258A, 0x2103))
+        try:
+            dev.close()
+            raise AssertionError("close must propagate OSError")
+        except OSError:
+            assert dev.handle is None
+    finally:
+        fl.transport.close = saved_close
+
+    # HidrawTransport.get_feature rejects short positive ioctl return
+    saved_fcntl = fl.fcntl
+    fl.fcntl = SimpleNamespace(ioctl=lambda _fd, _req, _buf: 12)
+    try:
+        try:
+            fl.HidrawTransport().get_feature(0)
+            raise AssertionError("short HIDIOCGFEATURE return must raise OSError")
+        except OSError as e:
+            assert "12 bytes" in str(e)
+    finally:
+        fl.fcntl = saved_fcntl
 
 
 def test_hidapi_selection(tmp: Path):

@@ -25,10 +25,11 @@ def node(interface):
                  and os.path.realpath(h / 'device/..').endswith(f':1.{interface}')), None)
 
 
-if node(2) is None or node(0) is None:
+feat_node, inp_node = node(2), node(0)
+if feat_node is None or inp_node is None:
     sys.exit('no 258a:2031 receiver (interfaces 0 and 2) found')
-feat = os.open(node(2), os.O_RDWR)
-inp = os.open(node(0), os.O_RDONLY | os.O_NONBLOCK)
+feat = os.open(feat_node, os.O_RDWR)
+inp = os.open(inp_node, os.O_RDONLY | os.O_NONBLOCK)
 ioc = lambda nr: (3 << 30) | (65 << 16) | (ord('H') << 8) | nr
 req = bytearray(b'\0' + bytes([0, 0, 0, 0, 0, 0x89]).ljust(64, b'\0'))
 
@@ -52,34 +53,42 @@ drops = {c: [] for c in classes}
 bad = 0
 t0 = prev_t = time.monotonic()
 down_since = down_class = None
-while (now := time.monotonic()) - t0 < secs:
-    try:
-        while True:
-            r = os.read(inp, 64)
-            b, wheel, x, y = r[0], r[1], *struct.unpack_from('<hh', r, 2)
-            if x or y:
-                last['moving'] = now
-            if wheel or r[6]:
-                last['scrolling'] = now
-            if b != buttons:
-                buttons, last['buttons'] = b, now
-    except BlockingIOError:
-        pass
-    cls = next((c for c in classes[:3] if now - last[c] < WINDOW), 'still')
-    seconds[cls] += now - prev_t
-    prev_t = now
-    state = link()
-    if state is None:
-        bad += 1
-    elif state == 0 and down_since is None:
-        down_since, down_class = now, cls
-    elif state == 1 and down_since is not None:
-        drops[down_class].append((down_since - t0, (now - down_since) * 1000))
-        down_since = None
-    time.sleep(poll)
+try:
+    while (now := time.monotonic()) - t0 < secs:
+        try:
+            while True:
+                r = os.read(inp, 64)
+                if not r:
+                    break
+                if len(r) < 7:
+                    continue
+                b, wheel, x, y = r[0], r[1], *struct.unpack_from('<hh', r, 2)
+                if x or y:
+                    last['moving'] = now
+                if wheel or r[6]:
+                    last['scrolling'] = now
+                if b != buttons:
+                    buttons, last['buttons'] = b, now
+        except BlockingIOError:
+            pass
+        cls = next((c for c in classes[:3] if now - last[c] < WINDOW), 'still')
+        seconds[cls] += now - prev_t
+        prev_t = now
+        state = link()
+        if state is None:
+            bad += 1
+        elif state == 0 and down_since is None:
+            down_since, down_class = now, cls
+        elif state == 1 and down_since is not None:
+            drops[down_class].append((down_since - t0, (now - down_since) * 1000))
+            down_since = None
+        time.sleep(poll)
+finally:
+    os.close(feat)
+    os.close(inp)
 
 print(f'{secs:.0f} s, poll {poll * 1000:.0f} ms, {bad} unanswered polls'
-      + (f', link still down at the end (since {down_since - t0:.1f} s)' if down_since else ''))
+      + (f', link still down at the end (since {down_since - t0:.1f} s)' if down_since is not None else ''))
 for c in classes:
     d = [ms for _, ms in drops[c]]
     rate = f'{len(d) / seconds[c]:.2f}/s' if seconds[c] >= 1 else 'n/a'

@@ -46,6 +46,9 @@ static int32_t saturating_add_i32(int32_t a, int32_t b)
 void motion_accum_init(struct motion_accum *acc, uint32_t slot_period_us, uint32_t spi_margin_us,
 		       bool motion_sync_enabled)
 {
+	if (acc == 0) {
+		return;
+	}
 	acc->dx = 0;
 	acc->dy = 0;
 	acc->wheel = 0;
